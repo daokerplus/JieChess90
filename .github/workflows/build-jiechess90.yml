@@ -1,0 +1,37 @@
+name: build-jiechess90
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ jiechess90 ]
+    paths:
+      - 'src/**'
+      - 'variants/**'
+      - '.github/workflows/build-jiechess90.yml'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,    comp: gcc,   arch: x86-64,        suffix: linux-x86-64,  exe: '' }
+          - { os: ubuntu-24.04-arm, comp: gcc,  arch: armv8,         suffix: linux-arm64,   exe: '' }
+          - { os: macos-15-intel,  comp: clang, arch: x86-64,        suffix: macos-x86-64,  exe: '' }
+          - { os: macos-15,        comp: clang, arch: apple-silicon, suffix: macos-arm64,   exe: '' }
+          - { os: windows-2022,    comp: mingw, arch: x86-64,        suffix: windows-x86-64, exe: '.exe' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (largeboards)
+        run: cd src && make -j build COMP=${{ matrix.comp }} ARCH=${{ matrix.arch }} largeboards=yes EXE=jiechess90_${{ matrix.suffix }}${{ matrix.exe }}
+
+      - name: Check variant config
+        run: cd src && ./jiechess90_${{ matrix.suffix }}${{ matrix.exe }} check ../variants/hou90.ini
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jiechess90-${{ matrix.suffix }}
+          path: src/jiechess90_${{ matrix.suffix }}${{ matrix.exe }}
+          if-no-files-found: error
