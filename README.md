@@ -4,7 +4,7 @@
 
 国际象棋（Chess）在 9×10 棋盘上接受中国象棋（Xiangqi）的挑战！
 
-[在线对局 · jieqihub.com](https://jieqihub.com)
+[在线体验 · jieqihub.com](https://jieqihub.com)
 
 为平衡双方战力，对国象做削弱、对中象做加强。
 
