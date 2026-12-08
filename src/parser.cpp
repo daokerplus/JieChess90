@@ -84,6 +84,23 @@ bool set(const std::string& value, Value& target) {
 }
 
 template<>
+bool set(const std::string& value, PieceType& target) {
+    if (value == "king")
+        target = KING;
+    else if (value == "wazir")
+        target = WAZIR;
+    else if (value == "fers")
+        target = FERS;
+    else if (value == "knight")
+        target = KNIGHT;
+    else if (value == "commoner")
+        target = COMMONER;
+    else
+        return false;
+    return true;
+}
+
+template<>
 bool set(const std::string& value, MaterialCounting& target) {
     target = value == "janggi"        ? JANGGI_MATERIAL
            : value == "unweighted"    ? UNWEIGHTED_MATERIAL
@@ -343,6 +360,7 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
         {
             std::string color = c == WHITE ? "White" : "Black";
             parse_attribute("mobilityRegion" + color + capitalizedPiece, v->mobilityRegion[c][pt]);
+            parse_attribute("captureRegion" + color + capitalizedPiece, v->captureRegion[c][pt]);
         }
     }
     // piece values
@@ -541,6 +559,10 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("passOnStalemateBlack", v->passOnStalemate[BLACK]);
     parse_attribute("makpongRule", v->makpongRule);
     parse_attribute("flyingGeneral", v->flyingGeneral);
+    parse_attribute("kingTypeWhite", v->kingTypeWhite);
+    parse_attribute("kingTypeBlack", v->kingTypeBlack);
+    parse_attribute("horseLegRegion", v->horseLegRegion);
+    parse_attribute("elephantEyeCapture", v->elephantEyeCapture);
     parse_attribute("soldierPromotionRank", v->soldierPromotionRank);
     parse_attribute("flipEnclosedPieces", v->flipEnclosedPieces);
     // game end
@@ -553,9 +575,11 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("nFoldValue", v->nFoldValue);
     parse_attribute("nFoldValueAbsolute", v->nFoldValueAbsolute);
     parse_attribute("perpetualCheckIllegal", v->perpetualCheckIllegal);
+    parse_attribute("perpetualCheckIllegalRegion", v->perpetualCheckIllegalRegion);
     parse_attribute("moveRepetitionIllegal", v->moveRepetitionIllegal);
     parse_attribute("chasingRule", v->chasingRule);
     parse_attribute("stalemateValue", v->stalemateValue);
+    parse_attribute("stalemateLossRegion", v->stalemateLossRegion);
     parse_attribute("stalematePieceCount", v->stalematePieceCount);
     parse_attribute("checkmateValue", v->checkmateValue);
     parse_attribute("shogiPawnDropMateIllegal", v->shogiPawnDropMateIllegal);

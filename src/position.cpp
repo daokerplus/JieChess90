@@ -616,7 +616,7 @@ void Position::set_check_info(StateInfo* si) const {
     for (PieceSet ps = piece_types(); ps;)
     {
         PieceType pt     = pop_lsb(ps);
-        PieceType movePt = pt == KING ? king_type() : pt;
+        PieceType movePt = pt == KING ? king_type(sideToMove) : pt;
         // Pieces can not give check to a king outside of their mobility region
         si->checkSquares[pt] = ksq != SQ_NONE && (board_bb(sideToMove, pt) & ksq)
                                ? attacks_bb(~sideToMove, movePt, ksq, pieces())
@@ -998,30 +998,37 @@ Bitboard Position::slider_blockers(Bitboard sliders, Square s, Bitboard& pinners
 Bitboard
 Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCannons) const {
 
+    // 90hou: 后只能从本土出发吃子,不在吃子区域内的后不构成攻击(避免"假将军")
+    const Bitboard queenCapture = var->captureRegion[c][QUEEN];
+    auto filterCaptureRegion = [&](Bitboard b) {
+        return queenCapture ? b & ~(pieces(c, QUEEN) & ~queenCapture) : b;
+    };
+
     // Use a faster version for variants with moderate rule variations
     if (var->fastAttacks)
     {
-        return (pawn_attacks_bb(~c, s) & pieces(c, PAWN))
-             | (attacks_bb<KNIGHT>(s) & pieces(c, KNIGHT, ARCHBISHOP, CHANCELLOR))
-             | (attacks_bb<ROOK>(s, occupied) & pieces(c, ROOK, QUEEN, CHANCELLOR))
-             | (attacks_bb<BISHOP>(s, occupied) & pieces(c, BISHOP, QUEEN, ARCHBISHOP))
-             | (attacks_bb<KING>(s) & pieces(c, KING, COMMONER));
+        return filterCaptureRegion(
+          (pawn_attacks_bb(~c, s) & pieces(c, PAWN))
+          | (attacks_bb<KNIGHT>(s) & pieces(c, KNIGHT, ARCHBISHOP, CHANCELLOR))
+          | (attacks_bb<ROOK>(s, occupied) & pieces(c, ROOK, QUEEN, CHANCELLOR))
+          | (attacks_bb<BISHOP>(s, occupied) & pieces(c, BISHOP, QUEEN, ARCHBISHOP))
+          | (attacks_bb<KING>(s) & pieces(c, KING, COMMONER)));
     }
 
     // Use a faster version for selected fairy pieces
     if (var->fastAttacks2)
     {
-        return (pawn_attacks_bb(~c, s) & pieces(c, PAWN, BREAKTHROUGH_PIECE, GOLD))
-             | (attacks_bb<KNIGHT>(s) & pieces(c, KNIGHT))
-             | (attacks_bb<ROOK>(s, occupied)
-                & (pieces(c, ROOK, QUEEN, DRAGON)
-                   | (pieces(c, LANCE) & PseudoAttacks[~c][LANCE][s])))
-             | (attacks_bb<BISHOP>(s, occupied) & pieces(c, BISHOP, QUEEN, DRAGON_HORSE))
-             | (attacks_bb<KING>(s) & pieces(c, KING, COMMONER))
-             | (attacks_bb<FERS>(s) & pieces(c, FERS, DRAGON, SILVER))
-             | (attacks_bb<WAZIR>(s) & pieces(c, WAZIR, DRAGON_HORSE, GOLD))
-             | (LeaperAttacks[~c][SHOGI_KNIGHT][s] & pieces(c, SHOGI_KNIGHT))
-             | (LeaperAttacks[~c][SHOGI_PAWN][s] & pieces(c, SHOGI_PAWN, SILVER));
+        return filterCaptureRegion(
+          (pawn_attacks_bb(~c, s) & pieces(c, PAWN, BREAKTHROUGH_PIECE, GOLD))
+          | (attacks_bb<KNIGHT>(s) & pieces(c, KNIGHT))
+          | (attacks_bb<ROOK>(s, occupied)
+             & (pieces(c, ROOK, QUEEN, DRAGON) | (pieces(c, LANCE) & PseudoAttacks[~c][LANCE][s])))
+          | (attacks_bb<BISHOP>(s, occupied) & pieces(c, BISHOP, QUEEN, DRAGON_HORSE))
+          | (attacks_bb<KING>(s) & pieces(c, KING, COMMONER))
+          | (attacks_bb<FERS>(s) & pieces(c, FERS, DRAGON, SILVER))
+          | (attacks_bb<WAZIR>(s) & pieces(c, WAZIR, DRAGON_HORSE, GOLD))
+          | (LeaperAttacks[~c][SHOGI_KNIGHT][s] & pieces(c, SHOGI_KNIGHT))
+          | (LeaperAttacks[~c][SHOGI_PAWN][s] & pieces(c, SHOGI_PAWN, SILVER)));
     }
 
     // Use a faster version for xiangqi pieces
@@ -1049,7 +1056,7 @@ Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCann
         // Unpromoted soldiers
         if (b & pieces(SOLDIER) && relative_rank(c, s, max_rank()) < var->soldierPromotionRank)
             b ^= b & pieces(SOLDIER) & ~PseudoAttacks[~c][SHOGI_PAWN][s];
-        return b;
+        return filterCaptureRegion(b);
     }
 
     // Use a faster version for janggi pieces
@@ -1100,7 +1107,7 @@ Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCann
         // Unpromoted soldiers
         if (b & pieces(SOLDIER) && relative_rank(c, s, max_rank()) < var->soldierPromotionRank)
             b ^= b & pieces(SOLDIER) & ~PseudoAttacks[~c][SHOGI_PAWN][s];
-        return b;
+        return filterCaptureRegion(b);
     }
 
     Bitboard b = 0;
@@ -1109,7 +1116,7 @@ Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCann
         PieceType pt = pop_lsb(ps);
         if (board_bb(c, pt) & s)
         {
-            PieceType move_pt = pt == KING ? king_type() : pt;
+            PieceType move_pt = pt == KING ? king_type(c) : pt;
             // Consider asymmetrical moves (e.g., horse)
             if (AttackRiderTypes[move_pt] & ASYMMETRICAL_RIDERS)
             {
@@ -1117,8 +1124,41 @@ Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCann
                 while (asymmetricals)
                 {
                     Square s2 = pop_lsb(asymmetricals);
-                    if (attacks_bb(c, move_pt, s2, occupied) & s)
+                    if (move_pt == HORSE && var->horseLegRegion != AllSquares)
+                    {
+                        // 只看蹩腿格所在区域:腿在区内且有子才蹩
+                        Square leg = horse_leg_square(s2, s);
+                        if (!((var->horseLegRegion & leg) && (occupied & leg)))
+                            b |= s2;
+                    }
+                    else if (attacks_bb(c, move_pt, s2, occupied) & s)
                         b |= s2;
+                }
+            }
+            else if (pt == ELEPHANT && var->elephantEyeCapture)
+            {
+                // 1) 象在 s 的斜邻格,隔一格(象眼)即 s,且田字另一角落为空:可飞田吃掉 s
+                Bitboard e = PseudoAttacks[c][FERS][s] & pieces(c, ELEPHANT);
+                while (e)
+                {
+                    Square from = pop_lsb(e);
+                    int    ff   = 2 * file_of(s) - file_of(from);
+                    int    fr   = 2 * rank_of(s) - rank_of(from);
+                    if (ff >= 0 && ff <= max_file() && fr >= 0 && fr <= max_rank()
+                        && !(pieces() & make_square(File(ff), Rank(fr))))
+                        b |= from;
+                }
+                // 2) 象飞田的目标就是 s,且象眼是敌子:不挡路,可落到 s(顺带吃眼子)
+                Bitboard all = pieces(c, ELEPHANT);
+                while (all)
+                {
+                    Square from = pop_lsb(all);
+                    if (!(PseudoAttacks[c][ELEPHANT][from] & s))
+                        continue;
+                    Square eye = make_square(File((file_of(from) + file_of(s)) / 2),
+                                             Rank((rank_of(from) + rank_of(s)) / 2));
+                    if (pieces(~c) & eye)
+                        b |= from;
                 }
             }
             else if (pt == JANGGI_CANNON)
@@ -1134,7 +1174,7 @@ Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCann
     if (diagonal_lines() & s)
     {
         Bitboard diags = 0;
-        if (king_type() == WAZIR)
+        if (king_type(c) == WAZIR)
             diags |= attacks_bb(~c, FERS, s, occupied) & pieces(c, KING);
         diags |= attacks_bb(~c, FERS, s, occupied) & pieces(c, WAZIR);
         diags |= attacks_bb(~c, PAWN, s, occupied) & pieces(c, SOLDIER);
@@ -1149,7 +1189,13 @@ Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard janggiCann
     if (b & pieces(SOLDIER) && relative_rank(c, s, max_rank()) < var->soldierPromotionRank)
         b ^= b & pieces(SOLDIER) & ~PseudoAttacks[~c][SHOGI_PAWN][s];
 
-    return b;
+    // 90hou: 红帅照面视同将军(白王沿同一列直线攻击黑王;仅白方单向,黑王无此能力)
+    if (var->flyingGeneral && c == WHITE && count<KING>(BLACK) && count<KING>(WHITE)
+        && s == square<KING>(BLACK) && file_of(s) == file_of(square<KING>(WHITE))
+        && (attacks_bb(c, ROOK, square<KING>(WHITE), occupied) & square_bb(s)))
+        b |= square_bb(square<KING>(WHITE));
+
+    return filterCaptureRegion(b);
 }
 
 
@@ -1213,6 +1259,14 @@ bool Position::legal(Move m) const {
          || (!drop_checks() && type_of(m) == DROP))
         && gives_check(m))
         return false;
+
+    // 90hou: 吃子区域限制。配置了 captureRegion 的棋子只能从该区域出发吃子
+    if (type_of(m) != DROP && capture(m))
+    {
+        const Bitboard region = var->captureRegion[us][type_of(moved_piece(m))];
+        if (region && !(region & from))
+            return false;
+    }
 
     // Illegal quiet moves (mandatory drops take precedence over mandatory captures)
     if (must_capture() && !capture(m)
@@ -1433,6 +1487,18 @@ bool Position::legal(Move m) const {
     }
 
     Bitboard occupied = (type_of(m) != DROP ? pieces() ^ from : pieces()) | to;
+    // 飞田吃象眼子:象眼上的敌子会被吃掉,攻击判定时该格视为空
+    Square eyeSq = SQ_NONE;
+    if (var->elephantEyeCapture && type_of(m) == NORMAL
+        && type_of(moved_piece(m)) == ELEPHANT)
+    {
+        Square mid = make_square(File((file_of(from) + file_of(to)) / 2),
+                                 Rank((rank_of(from) + rank_of(to)) / 2));
+        if (pieces(~us) & mid)
+            eyeSq = mid;
+        if (eyeSq != SQ_NONE)
+            occupied &= ~square_bb(eyeSq);
+    }
     // The wall placed with the move can block attacks on the king
     if (walling() && (!var->wallOrMove || from == to))
         occupied |= gating_square(m);
@@ -1441,7 +1507,8 @@ bool Position::legal(Move m) const {
     // In case of bikjang passing is always allowed, even when in check
     if (st->bikjang && is_pass(m))
         return true;
-    if ((var->flyingGeneral && count<KING>(us)) || st->bikjang)
+    // 90hou: 红帅可主动照将(照面即将军,由 attackers_to 计算);黑方仍禁止主动造成照面
+    if ((var->flyingGeneral && count<KING>(us) && us == BLACK) || st->bikjang)
     {
         Square s = type_of(moved_piece(m)) == KING ? to : square<KING>(us);
         if (attacks_bb(~us, ROOK, s, occupied) & pieces(~us, KING) & ~square_bb(to))
@@ -1464,7 +1531,7 @@ bool Position::legal(Move m) const {
     // When not in check and all pins are known, only a pinned piece can expose the king.
     // Pinned pieces still need the full test, since leapers can jump over the pinner.
     if (var->fastLegal && !checkers() && !(piece_types() & PinUnsafeTypes)
-        && (type_of(m) == DROP || !(blockers_for_king(us) & from)))
+        && (type_of(m) == DROP || !(blockers_for_king(us) & from)) && eyeSq == SQ_NONE)
         return true;
 
     Bitboard janggiCannons = pieces(JANGGI_CANNON);
@@ -1474,7 +1541,11 @@ bool Position::legal(Move m) const {
         janggiCannons ^= to;
 
     // A non-king move is legal if the king is not under attack after the move.
-    return !(attackers_to(square<KING>(us), occupied, ~us, janggiCannons) & ~SquareBB[to]);
+    // 飞田吃眼子:象眼上的敌子被吃掉,不再算作攻击者
+    Bitboard attackers = attackers_to(square<KING>(us), occupied, ~us, janggiCannons);
+    if (eyeSq != SQ_NONE)
+        attackers &= ~square_bb(eyeSq);
+    return !(attackers & ~SquareBB[to]);
 }
 
 
@@ -1595,9 +1666,21 @@ bool Position::pseudo_legal(const Move m) const {
 
             // Our move must be a blocking evasion or a capture of the checking piece
             Square checksq = lsb(checkers());
-            if (!(between_bb(square<KING>(us), lsb(checkers())) & to)
-                || ((LeaperAttacks[~us][type_of(piece_on(checksq))][checksq] & square<KING>(us))
-                    && !(checkers() & to)))
+            // 飞田吃象眼子:眼格是将军子(或垫将处)时也算解将
+            bool eyeEvasion = false;
+            if (var->elephantEyeCapture && type_of(pc) == ELEPHANT)
+            {
+                Square eye = make_square(File((file_of(from) + file_of(to)) / 2),
+                                         Rank((rank_of(from) + rank_of(to)) / 2));
+                if ((pieces(~us) & eye)
+                    && ((checkers() | between_bb(square<KING>(us), checksq)) & eye))
+                    eyeEvasion = true;
+            }
+            if (!eyeEvasion
+                && (!(between_bb(square<KING>(us), checksq) & to)
+                    || ((LeaperAttacks[~us][type_of(piece_on(checksq))][checksq]
+                         & square<KING>(us))
+                        && !(checkers() & to))))
                 return false;
         }
         // In case of king moves under check we have to remove king so as to catch
@@ -1651,6 +1734,15 @@ bool Position::gives_check(Move m) const {
                 return true;
         }
         else if (check_squares(pt) & to)
+            return true;
+    }
+
+    // 90hou: 红帅照面视同将军(白王与黑王同列且中间无子;含移开挡子造成的照面)
+    if (var->flyingGeneral && sideToMove == WHITE && count<KING>(WHITE) && count<KING>(~sideToMove))
+    {
+        Square wk = type_of(moved_piece(m)) == KING ? to : square<KING>(WHITE);
+        if (file_of(wk) == file_of(square<KING>(~sideToMove))
+            && (attacks_bb(WHITE, ROOK, wk, occupied) & square<KING>(~sideToMove)))
             return true;
     }
 
@@ -1805,6 +1897,20 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
     st->capturedpromoted        = is_promoted(to);
     st->unpromotedCapturedPiece = captured ? unpromoted_piece_on(to) : NO_PIECE;
     st->pass                    = is_pass(m);
+    // 特殊规则:红相飞田顺带吃掉塞象眼的敌子(落点也可吃子,即一着最多吃两子)
+    Square eyeSq = SQ_NONE;
+    st->eyeCapture             = false;
+    st->eyeCapturedPiece       = NO_PIECE;
+    st->eyeCaptureSquare       = SQ_NONE;
+    st->eyeCapturedPromoted    = false;
+    st->eyeUnpromotedCapturedPiece = NO_PIECE;
+    if (var->elephantEyeCapture && type_of(m) == NORMAL && type_of(pc) == ELEPHANT)
+    {
+        Square mid = make_square(File((file_of(from) + file_of(to)) / 2),
+                                 Rank((rank_of(from) + rank_of(to)) / 2));
+        if (pieces(them) & mid)
+            eyeSq = mid;
+    }
 
     assert(color_of(pc) == us);
     assert(captured == NO_PIECE || color_of(captured) == (type_of(m) != CASTLING ? them : us));
@@ -2184,6 +2290,31 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
     // Set capture piece
     st->capturedPiece = captured;
 
+    // 飞田顺带吃象眼子:把象眼上的敌子按被吃处理
+    if (eyeSq != SQ_NONE)
+    {
+        Piece eyeCaptured   = piece_on(eyeSq);
+        bool  eyePromoted   = is_promoted(eyeSq);
+        Piece eyeUnpromoted = unpromoted_piece_on(eyeSq);
+
+        assert(eyeCaptured && color_of(eyeCaptured) == them);
+        if (type_of(eyeCaptured) == PAWN)
+            st->pawnKey ^= Zobrist::psq[eyeCaptured][eyeSq];
+        else
+            st->nonPawnMaterial[them] -= PieceValue[MG][eyeCaptured];
+
+        remove_piece(eyeSq);
+        k ^= Zobrist::psq[eyeCaptured][eyeSq];
+        st->materialKey ^= Zobrist::psq[eyeCaptured][pieceCount[eyeCaptured]];
+        // 象眼子单独记录,避免覆盖落点吃子信息(一着最多吃两子)
+        st->eyeCapturedPiece           = eyeCaptured;
+        st->eyeCapturedPromoted        = eyePromoted;
+        st->eyeUnpromotedCapturedPiece = eyeUnpromoted;
+        st->eyeCaptureSquare           = eyeSq;
+        st->eyeCapture                 = true;
+        st->rule50                     = 0;
+    }
+
     // Add gating piece
     if (is_gating(m))
     {
@@ -2520,6 +2651,11 @@ void Position::undo_move(Move m) {
                          : make_piece(~color_of(st->capturedPiece), main_promotion_pawn_type(us)))
                     : ~st->capturedPiece);
         }
+
+        // 恢复飞田顺带吃掉的象眼子
+        if (var->elephantEyeCapture && st->eyeCapture)
+            put_piece(st->eyeCapturedPiece, st->eyeCaptureSquare,
+                      st->eyeCapturedPromoted, st->eyeUnpromotedCapturedPiece);
     }
 
     if (flip_enclosed_pieces())
@@ -2946,9 +3082,14 @@ bool Position::is_optional_game_end(Value& result, int ply, int countStarted) co
         {
             StateInfo* stp     = st->previous->previous;
             int        cnt     = 0;
-            bool perpetualThem = var->perpetualCheckIllegal && st->checkersBB && stp->checkersBB;
-            bool perpetualUs =
-              var->perpetualCheckIllegal && st->previous->checkersBB && stp->previous->checkersBB;
+            // A checking move is illegal if its target square is in the illegal region
+            auto illegalCheck = [&](const StateInfo* s) {
+                return s->checkersBB
+                    && (var->perpetualCheckIllegal
+                        || (var->perpetualCheckIllegalRegion & to_sq(s->move)));
+            };
+            bool perpetualThem = illegalCheck(st) && illegalCheck(stp);
+            bool perpetualUs   = illegalCheck(st->previous) && illegalCheck(stp->previous);
             Bitboard chaseThem = undo_move_board(st->chased, st->previous->move) & stp->chased;
             Bitboard chaseUs =
               undo_move_board(st->previous->chased, stp->move) & stp->previous->chased;
@@ -2994,7 +3135,7 @@ bool Position::is_optional_game_end(Value& result, int ply, int countStarted) co
                     chaseThem = undo_move_board(chaseThem, stp->previous->move)
                               & stp->previous->previous->chased;
                 stp = stp->previous->previous;
-                perpetualThem &= bool(stp->checkersBB);
+                perpetualThem &= illegalCheck(stp);
 
                 // Return a draw score if a position repeats once earlier but strictly
                 // after the root, or repeats twice before or at the root.
@@ -3021,7 +3162,7 @@ bool Position::is_optional_game_end(Value& result, int ply, int countStarted) co
 
                 if (i + 1 <= end)
                 {
-                    perpetualUs &= bool(stp->previous->checkersBB);
+                    perpetualUs &= illegalCheck(stp->previous);
                     chaseUs = undo_move_board(chaseUs, stp->move) & stp->previous->chased;
                 }
             }
@@ -3468,6 +3609,7 @@ bool Position::has_game_cycle(int ply) const {
     int end = captures_to_hand() ? st->pliesFromNull : std::min(st->rule50, st->pliesFromNull);
 
     if (end < 3 || var->nFoldValue != VALUE_DRAW || var->perpetualCheckIllegal
+        || var->perpetualCheckIllegalRegion
         || var->materialCounting || var->moveRepetitionIllegal || walling_rule() == DUCK)
         return false;
 

@@ -2017,6 +2017,9 @@ Variant* Variant::conclude() {
     boardBB &= ranks;
 
     // Determine optimizations
+    // If no per-color king type is configured, both sides use the generic king type
+    if (kingTypeWhite == KING && kingTypeBlack == KING)
+        kingTypeWhite = kingTypeBlack = kingType;
     bool restrictedMobility = false;
     for (PieceSet ps = pieceTypes; !restrictedMobility && ps;)
     {
@@ -2025,15 +2028,22 @@ Variant* Variant::conclude() {
             restrictedMobility = true;
     }
     fastAttacks = !(pieceTypes & ~(CHESS_PIECES | COMMON_FAIRY_PIECES)) && kingType == KING
+               && kingTypeWhite == KING && kingTypeBlack == KING && horseLegRegion == AllSquares
                && !restrictedMobility && !cambodianMoves && !diagonalLines;
     fastAttacks2 = !(pieceTypes & ~(CHESS_PIECES | SHOGI_PIECES | COMMON_STEP_PIECES))
-                && kingType == KING && !restrictedMobility && !cambodianMoves && !diagonalLines;
-    fastAttacksXiangqi =
-      !(pieceTypes & ~XIANGQI_PIECES) && kingType == WAZIR && !cambodianMoves && !diagonalLines;
-    fastAttacksJanggi = !(pieceTypes & ~JANGGI_PIECES) && kingType == WAZIR && !cambodianMoves;
+                && kingType == KING && kingTypeWhite == KING && kingTypeBlack == KING
+                && horseLegRegion == AllSquares && !restrictedMobility && !cambodianMoves
+                && !diagonalLines;
+    fastAttacksXiangqi = !(pieceTypes & ~XIANGQI_PIECES) && kingType == WAZIR
+                      && kingTypeWhite == WAZIR && kingTypeBlack == WAZIR
+                      && horseLegRegion == AllSquares && !cambodianMoves && !diagonalLines;
+    fastAttacksJanggi = !(pieceTypes & ~JANGGI_PIECES) && kingType == WAZIR
+                     && kingTypeWhite == WAZIR && kingTypeBlack == WAZIR
+                     && horseLegRegion == AllSquares && !cambodianMoves;
     // Only moving a pinned piece can expose the king to an attack
-    fastLegal = kingType == KING && !restrictedMobility && !cambodianMoves && !diagonalLines
-             && !flyingGeneral && !blastOnCapture && wallingRule == NO_WALLING;
+    fastLegal = kingType == KING && kingTypeWhite == KING && kingTypeBlack == KING
+             && horseLegRegion == AllSquares && !restrictedMobility && !cambodianMoves
+             && !diagonalLines && !flyingGeneral && !blastOnCapture && wallingRule == NO_WALLING;
 
     // Initialize calculated NNUE properties
     nnueKing = pieceTypes & KING                                              ? KING

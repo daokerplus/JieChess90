@@ -70,6 +70,11 @@ struct StateInfo {
     Bitboard   checkSquares[PIECE_TYPE_NB];
     Piece      capturedPiece;
     Square     captureSquare;  // when != to_sq, e.g., en passant
+    bool       eyeCapture;     // 本次着法是否飞田顺带吃了象眼子
+    Square     eyeCaptureSquare;
+    Piece      eyeCapturedPiece;
+    bool       eyeCapturedPromoted;
+    Piece      eyeUnpromotedCapturedPiece;
     Piece      promotionPawn;
     Bitboard   nonSlidingRiders;
     Bitboard   flippedPieces;
@@ -163,6 +168,7 @@ class Position {
     PieceType          castling_king_piece(Color c) const;
     PieceSet           castling_rook_pieces(Color c) const;
     PieceType          king_type() const;
+    PieceType          king_type(Color c) const;
     PieceType          nnue_king() const;
     Square             nnue_king_square(Color c) const;
     bool               nnue_use_pockets() const;
@@ -592,6 +598,11 @@ inline PieceType Position::king_type() const {
     return var->kingType;
 }
 
+inline PieceType Position::king_type(Color c) const {
+    assert(var != nullptr);
+    return c == WHITE ? var->kingTypeWhite : var->kingTypeBlack;
+}
+
 inline PieceType Position::nnue_king() const {
     assert(var != nullptr);
     return var->nnueKing;
@@ -964,12 +975,17 @@ inline Value Position::stalemate_value(int ply) const {
                 return convert_mate_value(var->checkmateValue, ply);
         }
     }
-    Value result = var->stalemateValue;
+    Value stalemateResult = var->stalemateValue;
+    // Region-based stalemate: the result depends on the stalemated king's square
+    if (var->stalemateLossRegion && count<KING>(sideToMove)
+        && (var->stalemateLossRegion & square<KING>(sideToMove)))
+        stalemateResult = -VALUE_MATE;
+    Value result = stalemateResult;
     // Is piece count used to determine stalemate result?
     if (var->stalematePieceCount)
     {
         int c  = count<ALL_PIECES>(sideToMove) - count<ALL_PIECES>(~sideToMove);
-        result = c == 0 ? VALUE_DRAW : c < 0 ? var->stalemateValue : -var->stalemateValue;
+        result = c == 0 ? VALUE_DRAW : c < 0 ? stalemateResult : -stalemateResult;
     }
     // Apply material counting
     if (result == VALUE_DRAW && var->materialCounting)
@@ -1274,8 +1290,47 @@ inline Bitboard Position::attacks_from(Color c, PieceType pt, Square s) const {
     if (var->fastAttacks || var->fastAttacks2)
         return attacks_bb(c, pt, s, byTypeBB[ALL_PIECES]) & board_bb();
 
-    PieceType movePt = pt == KING ? king_type() : pt;
+    PieceType movePt = pt == KING ? king_type(c) : pt;
     Bitboard  b      = attacks_bb(c, movePt, s, byTypeBB[ALL_PIECES]);
+    // 马腿按「腿格所在区域」判定:腿格在蹩腿区且有子才蹩腿,
+    // 与马所在区域、目标格所在区域均无关
+    if (pt == HORSE && var->horseLegRegion != AllSquares)
+    {
+        Bitboard occ     = byTypeBB[ALL_PIECES];
+        Bitboard targets = PseudoAttacks[c][HORSE][s];
+        Bitboard blocked = 0;
+        while (targets)
+        {
+            Square to  = pop_lsb(targets);
+            Square leg = horse_leg_square(s, to);
+            if ((var->horseLegRegion & leg) && (occ & leg))
+                blocked |= to;
+        }
+        b = PseudoAttacks[c][HORSE][s] & ~blocked;
+    }
+    // 特殊规则:红相飞田时,若象眼是黑子,可飞过去并顺带吃掉它(落点须为空)
+    if (pt == ELEPHANT && var->elephantEyeCapture)
+    {
+        Bitboard occ  = byTypeBB[ALL_PIECES];
+        Bitboard jump = PseudoAttacks[c][ELEPHANT][s];
+        Bitboard ok   = 0;
+        while (jump)
+        {
+            Square to  = pop_lsb(jump);
+            Square eye = make_square(File((file_of(s) + file_of(to)) / 2),
+                                     Rank((rank_of(s) + rank_of(to)) / 2));
+            if (pieces(c) & to)
+                continue;
+            if (occ & eye)
+            {
+                if (!(pieces(~c) & eye))
+                    continue;  // 己方子塞象眼
+                // 象眼是敌子:相可飞过去并顺带吃掉它,落点若也有敌子则一着吃两子
+            }
+            ok |= to;
+        }
+        b = ok & board_bb(c, pt);
+    }
     // Xiangqi soldier
     if (pt == SOLDIER && !(promoted_soldiers(c) & s))
         b &= file_bb(file_of(s));
@@ -1306,8 +1361,47 @@ inline Bitboard Position::moves_from(Color c, PieceType pt, Square s) const {
     if (var->fastAttacks || var->fastAttacks2)
         return moves_bb(c, pt, s, byTypeBB[ALL_PIECES]) & board_bb();
 
-    PieceType movePt = pt == KING ? king_type() : pt;
+    PieceType movePt = pt == KING ? king_type(c) : pt;
     Bitboard  b      = moves_bb(c, movePt, s, byTypeBB[ALL_PIECES]);
+    // 马腿按「腿格所在区域」判定:腿格在蹩腿区且有子才蹩腿,
+    // 与马所在区域、目标格所在区域均无关
+    if (pt == HORSE && var->horseLegRegion != AllSquares)
+    {
+        Bitboard occ     = byTypeBB[ALL_PIECES];
+        Bitboard targets = PseudoAttacks[c][HORSE][s];
+        Bitboard blocked = 0;
+        while (targets)
+        {
+            Square to  = pop_lsb(targets);
+            Square leg = horse_leg_square(s, to);
+            if ((var->horseLegRegion & leg) && (occ & leg))
+                blocked |= to;
+        }
+        b = PseudoAttacks[c][HORSE][s] & ~blocked;
+    }
+    // 特殊规则:红相飞田时,若象眼是黑子,可飞过去并顺带吃掉它(落点须为空)
+    if (pt == ELEPHANT && var->elephantEyeCapture)
+    {
+        Bitboard occ  = byTypeBB[ALL_PIECES];
+        Bitboard jump = PseudoAttacks[c][ELEPHANT][s];
+        Bitboard ok   = 0;
+        while (jump)
+        {
+            Square to  = pop_lsb(jump);
+            Square eye = make_square(File((file_of(s) + file_of(to)) / 2),
+                                     Rank((rank_of(s) + rank_of(to)) / 2));
+            if (pieces(c) & to)
+                continue;
+            if (occ & eye)
+            {
+                if (!(pieces(~c) & eye))
+                    continue;  // 己方子塞象眼
+                // 象眼是敌子:相可飞过去并顺带吃掉它,落点若也有敌子则一着吃两子
+            }
+            ok |= to;
+        }
+        b = ok & board_bb(c, pt);
+    }
     // Add initial moves
     if (double_step_region(c) & s)
         b |= moves_bb<true>(c, movePt, s, byTypeBB[ALL_PIECES]);

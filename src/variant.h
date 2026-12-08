@@ -53,6 +53,8 @@ struct Variant {
     std::string pieceToCharSynonyms = std::string(PIECE_NB, ' ');
     std::string startFen            = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     Bitboard    mobilityRegion[COLOR_NB][PIECE_TYPE_NB] = {};
+    // 90hou: 吃子区域限制。非空时,该颜色该棋子只能从这些格子出发吃子
+    Bitboard    captureRegion[COLOR_NB][PIECE_TYPE_NB]  = {};
     Bitboard    promotionRegion[COLOR_NB]               = {Rank8BB, Rank1BB};
     PieceType   mainPromotionPawnType[COLOR_NB]         = {PAWN, PAWN};
     PieceSet    promotionPawnTypes[COLOR_NB]            = {piece_set(PAWN), piece_set(PAWN)};
@@ -89,6 +91,10 @@ struct Variant {
     PieceSet      castlingRookPieces[COLOR_NB] = {piece_set(ROOK), piece_set(ROOK)};
     bool          oppositeCastling             = false;
     PieceType     kingType                     = KING;
+    PieceType     kingTypeWhite                = KING;
+    PieceType     kingTypeBlack                = KING;
+    Bitboard      horseLegRegion               = AllSquares;
+    bool          elephantEyeCapture           = false;  // 特殊规则:塞象眼的敌子可被象吃掉
     bool          checking                     = true;
     bool          dropChecks                   = true;
     bool          mustCapture                  = false;
@@ -129,10 +135,12 @@ struct Variant {
     int         nFoldRule                = 3;
     Value       nFoldValue               = VALUE_DRAW;
     bool        nFoldValueAbsolute       = false;
-    bool        perpetualCheckIllegal    = false;
-    bool        moveRepetitionIllegal    = false;
-    ChasingRule chasingRule              = NO_CHASING;
-    Value       stalemateValue           = VALUE_DRAW;
+    bool        perpetualCheckIllegal       = false;
+    Bitboard    perpetualCheckIllegalRegion = 0;
+    bool        moveRepetitionIllegal       = false;
+    ChasingRule chasingRule                 = NO_CHASING;
+    Value       stalemateValue              = VALUE_DRAW;
+    Bitboard    stalemateLossRegion         = 0;
     bool stalematePieceCount = false;  // multiply stalemate value by sign(count(~stm) - count(stm))
     Value            checkmateValue               = -VALUE_MATE;
     bool             shogiPawnDropMateIllegal     = false;

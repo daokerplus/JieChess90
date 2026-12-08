@@ -315,6 +315,19 @@ ExtMove* generate_moves(const Position& pos, ExtMove* moveList, PieceType Pt, Bi
         Bitboard  quiets         = pos.moves_from(Us, Pt, from);
         Bitboard  b              = ((attacks & pos.pieces()) | (quiets & ~pos.pieces()));
         Bitboard  b1             = b & target;
+        // 飞田吃象眼子:被将军时,眼格可能就是将军子,落点不在 target 内也要生成,由 legal() 过滤
+        if (Type == EVASIONS && Pt == ELEPHANT && pos.variant()->elephantEyeCapture)
+        {
+            Bitboard dests = PseudoAttacks[Us][ELEPHANT][from] & ~pos.pieces(Us);
+            while (dests)
+            {
+                Square to  = pop_lsb(dests);
+                Square eye = make_square(File((file_of(from) + file_of(to)) / 2),
+                                         Rank((rank_of(from) + rank_of(to)) / 2));
+                if (pos.pieces(~Us) & eye)
+                    b1 |= to;
+            }
+        }
         Bitboard  promotion_zone = pos.promotion_zone(Us);
         PieceType promPt         = pos.promoted_piece_type(Pt);
         Bitboard  b2             = promPt

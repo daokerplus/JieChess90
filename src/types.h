@@ -1068,6 +1068,14 @@ constexpr File file_of(Square s) { return File(s % FILE_NB); }
 
 constexpr Rank rank_of(Square s) { return Rank(s / FILE_NB); }
 
+// 马腿格:从 from 跳到 to 时,被蹩的中间格(与颜色无关)
+constexpr Square horse_leg_square(Square from, Square to) {
+    int df = int(file_of(to)) - int(file_of(from));
+    return (df == 2 || df == -2)
+         ? make_square(File((int(file_of(from)) + int(file_of(to))) / 2), rank_of(from))
+         : make_square(file_of(from), Rank((int(rank_of(from)) + int(rank_of(to))) / 2));
+}
+
 constexpr Rank relative_rank(Color c, Rank r, Rank maxRank = RANK_8) {
     return Rank(c == WHITE ? r : maxRank - r);
 }
