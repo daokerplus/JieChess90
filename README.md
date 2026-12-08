@@ -1,4 +1,4 @@
-# JieChess90 · 90后揭
+# JieChess90   90后揭-王后在90棋盘上挑战揭棋
 
 中国象棋 × 国际象棋 混编变种引擎，基于 Fairy-Stockfish。
 
@@ -14,7 +14,7 @@
 
 中象加强选项： 1 帅可照将对方王 2 帅可以九宫斜走 3 象飞田字可带走对方塞象眼子[就是一步最多可吃2子]
 
-[体验网站](https://jieqihub.com) 
+[在线体验 · jieqihub.com](https://jieqihub.com)
 
 <!-- 以下是 Fairy-Stockfish 官方说明 --># Fairy-Stockfish
 
