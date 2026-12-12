@@ -9,62 +9,56 @@
 为平衡双方战力，对国象做削弱、对中象做加强。
 
 ## 中象基本盘
-
-- 采用揭棋（JieQi）走法
-- 士、象可过河
-- 车、马走法等同于国象的车、马
+- 采用揭棋（JieQi）走法（士、象可过河）
 
 ## 统一规则
-
 1. 禁止马蹩腿
 2. 允许长将捉
 3. 允许被逼和
 4. 50 回合不吃子和棋
 
 ## 国象削弱
-
-1. 禁止王车易位
-2. 王限制在九宫格内
-3. 后只有在本方棋盘发动才允许吃子（进入对方棋盘如羔羊）
+1. 王限制在九宫格内【禁止王车易位】
+2. 后只有在本方棋盘发动才允许吃子（可选方案）
 
 ## 中象加强
+1. 帅可照将对方王/帅可在九宫斜走
+2. 象飞田字可带走对方塞象眼的子
+3. 炮可以斜线隔子攻击
 
-1. 帅可照将对方王
-2. 帅可在九宫斜走
-3. 象飞田字可带走对方塞象眼的子（一步最多吃两子）
+# JieQi 90 · The Queen Takes On JieQi on the 90-Square Board
 
-## JieChess90 — the Queen challenges Jieqi on a 90-square board
+A hybrid variant engine blending Xiangqi and Chess, built on Fairy-Stockfish.
 
-A Xiangqi × Chess hybrid variant engine on a 9×10 board, built on Fairy-Stockfish.
+Chess accepts the Xiangqi challenge on a 9×10 board!
 
-Chess takes on Xiangqi on a 9×10 board. To balance the two sides, Chess is weakened and Xiangqi is strengthened.
+https://jieqihub.com
 
-### Xiangqi base
+To balance the two armies, Chess is weakened and Xiangqi is strengthened.
 
-- Jieqi (revealed chess) movement
-- Advisors and Elephants may cross the river
-- Rooks and Knights move exactly like their Chess counterparts
+## Xiangqi Base
 
-### Common rules
+- Pieces use JieQi (dark chess) movement
+- Advisors and elephants may cross the river
+- Rooks and knights move exactly like chess rooks and knights
 
-1. No horse-leg blocking — horses move freely
+## Common Rules
+
+1. No blocked knights (leg-blocking disabled)
 2. Perpetual check and perpetual chase are allowed
-3. Stalemate is allowed (counts as a draw)
-4. 50 moves without a capture is a draw
+3. Stalemate is allowed (stalemate counts as a draw)
+4. Draw after 50 moves without a capture
 
-### Chess handicaps
+## Chess Nerfs
 
-1. Castling is forbidden
-2. The King is confined to the palace
-3. The Queen may capture only when starting from its own half; once it enters the opponent's half it is as harmless as a lamb
+1. The king is confined to the palace [castling is forbidden]
+2. The queen may capture only when attacking from its own half of the board (optional rule)
 
-### Xiangqi boosts
+## Xiangqi Buffs
 
-1. The General may give "flying general" check to the enemy King
-2. The General may move diagonally within the palace
-3. The Elephant, when jumping its 2×2 square, may capture the piece blocking its eye — up to two captures in one move
-
----
+1. The general may give check to the enemy king / the general may move diagonally inside the palace
+2. An elephant moving in a 田 (2×2 square) may capture the enemy piece blocking its eye
+3. A cannon may attack diagonally over a screening piece
 
 # Fairy-Stockfish
 
